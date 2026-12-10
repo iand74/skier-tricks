@@ -5,9 +5,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RUNS, buildWorld } from './world.js';
-import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js';
-import { SkiAudio } from './audio.js';
+import { RUNS, buildWorld } from './world.js?v=4';
+import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js?v=4';
+import { SkiAudio } from './audio.js?v=4';
 
 const $ = s => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -441,7 +441,7 @@ $('#pause-restart').onclick = () => { togglePause(); resetPlayer(0); clock = 0; 
 $('#pause-menu').onclick = () => { paused = false; $('#pause').classList.remove('on'); state = 'menu'; refreshMenu(); show('#menu'); };
 $('#btn-mute').onclick = () => { audio.setMuted(!audio.muted); $('#btn-mute').textContent = audio.muted ? '🔇' : '🔊'; };
 refreshMenu(); show('#menu');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js?v=4').catch(() => { });
 
 // test hooks (used by automated screenshots; harmless in play)
 window.__skt = { P, cfg, startRun, input, snap: () => { updateSkier(0.016, { steer: 0, hold: false, grab: !P.grounded }); updateCamera(1, true); }, get world() { return world; }, get state() { return state; }, step: (dt, inp) => step(dt, inp), render };
