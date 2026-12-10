@@ -311,9 +311,9 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), _dir = new TH
 function updateCamera(dt, snap) {
   const hv = _dir.set(P.vel.x, 0, P.vel.z); if (hv.lengthSq() < 1) hv.set(-Math.sin(P.psi), 0, -Math.cos(P.psi)); hv.normalize();
   const air = P.grounded ? 0 : Math.min(3, P.pos.y - world.surfaceY(P.pos.x, -P.pos.z));
-  const dist = 4.4 + Math.min(1.6, P.vel.length() * 0.04), hgt = 1.9 + air * 0.35;
+  const dist = 4.8 + Math.min(1.6, P.vel.length() * 0.04), hgt = 3.0 + air * 0.35;
   const want = _t.copy(P.pos).addScaledVector(hv, -dist); want.y = Math.max(P.pos.y + hgt, world.surfaceY(want.x, -want.z) + 1.2);
-  const look = new THREE.Vector3().copy(P.pos).addScaledVector(hv, 4).add(new THREE.Vector3(0, 0.7 - air * 0.2, 0));
+  const look = new THREE.Vector3().copy(P.pos).addScaledVector(hv, 5).add(new THREE.Vector3(0, 0.4 - air * 0.2, 0));
   if (snap) { camPos.copy(want); camLook.copy(look); }
   const k = 1 - Math.exp(-dt * (P.crash > 0 ? 1.5 : 4.5));
   camPos.lerp(want, k); camLook.lerp(look, 1 - Math.exp(-dt * 8));
