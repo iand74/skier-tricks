@@ -5,9 +5,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RUNS, buildWorld } from './world.js?v=5';
-import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js?v=5';
-import { SkiAudio } from './audio.js?v=5';
+import { RUNS, buildWorld } from './world.js?v=6';
+import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js?v=6';
+import { SkiAudio } from './audio.js?v=6';
 
 const $ = s => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -184,7 +184,10 @@ function step(dt, inp) {
   if (P.crash > 0) { // tumbling
     P.crash -= dt; P.vel.multiplyScalar(Math.exp(-2.5 * dt)); P.pos.addScaledVector(P.vel, dt);
     P.pos.y = Math.max(P.pos.y + P.vel.y * dt, world.surfaceY(P.pos.x, -P.pos.z)); P.vel.y -= G * dt;
-    if (P.crash <= 0) resetPlayer(clamp(-P.pos.z, 0, world.FIN - 5), true);
+    if (P.crash <= 0) { // restart on the piste, never on or just below a kicker
+      let rd = clamp(-P.pos.z, 0, world.FIN - 5);
+      for (const j of world.JUMPS) if (rd > j.d - 25 && rd < j.d + j.l + 8) rd = Math.max(0, j.d - 30);
+      resetPlayer(rd, true); P.vel.multiplyScalar(10 / Math.max(1, P.vel.length())); }
     return;
   }
   if (P.grounded) {
@@ -200,7 +203,7 @@ function step(dt, inp) {
     _s.crossVectors(_f, n).normalize();
     let vf = P.vel.dot(_f), vs = P.vel.dot(_s);
     // edges bite: lateral velocity bleeds away (the faster you are, the more it skids)
-    const off = Math.abs(P.pos.x - world.pathX(d)) > R.width + 1.5;
+    const off = Math.abs(P.pos.x - world.pathX(d)) > world.widthAt(d) + 1.5;
     const grip = (off ? 3 : 7.5) * (1 - Math.min(0.45, Math.abs(vs) * 0.03));
     const vs2 = vs * Math.exp(-grip * dt); P.carve = clamp(Math.abs(vs) * 0.12 + Math.abs(inp.steer) * Math.min(1, v / 10) * 0.6, 0, 1);
     // friction + air drag (tuck reduces drag)
@@ -223,7 +226,7 @@ function step(dt, inp) {
       else P.pos.y = h;
     }
     // trees
-    if (hitTree()) return crash('Tree!');
+    if (hitTree()) return crash('Ouch!');
     // carve spray
     const sprayRate = (P.carve * 0.9 + P.crouch * 0.1) * Math.min(1, v / 8);
     if (sprayRate > 0.12) { const k = Math.floor(sprayRate * 7); for (let i = 0; i < k; i++) {
@@ -253,8 +256,9 @@ function step(dt, inp) {
 }
 function nearLip(d) { for (const j of world.JUMPS) { const u = d - j.d; if (u > j.l - 3 && u < j.l + 1.6) return true; } return false; }
 function startAir(cap = 8) { P.vel.y = Math.min(P.vel.y, cap); P.air = { t: 0, flip: 0, flipT: 0, spin: 0, spinT: 0, grabT: 0, y0: P.pos.y }; input.queue.length = 0; }
-function hitTree() { const d = -P.pos.z; if (Math.abs(P.pos.x - world.pathX(d)) < R.width + 2) return false;
-  for (const [x, td] of world.treeSpots) if (Math.abs(td - d) < 0.9 && Math.abs(x - P.pos.x) < 0.9) return true; return false; }
+function hitTree() { const d = -P.pos.z; if (Math.abs(P.pos.x - world.pathX(d)) < world.widthAt(d) + 2) return false;
+  for (const [x, td] of world.treeSpots) if (Math.abs(td - d) < 0.9 && Math.abs(x - P.pos.x) < 0.9) return true;
+  for (const [x, rd, r] of world.rockSpots) if (Math.abs(rd - d) < r && Math.hypot(x - P.pos.x, rd - d) < r) return true; return false; }
 function land(h) {
   const A = P.air; P.grounded = true; P.pos.y = h; P.air = null;
   const n = normalAt(P.pos.x, -P.pos.z, P.n);
@@ -262,8 +266,8 @@ function land(h) {
   const flipOff = Math.abs(A.flip - A.flipT) + Math.abs(A.flip - Math.round(A.flip / TAU) * TAU);
   const spinOff = Math.abs(A.spin - A.spinT) + Math.abs(A.spin - Math.round(A.spin / TAU) * TAU);
   P.lastLandInfo = { flipOff: +flipOff.toFixed(2), spinOff: +spinOff.toFixed(2), impact: +impact.toFixed(1), air: +A.t.toFixed(2) };
-  if (flipOff > 0.75 || spinOff > 0.9 || impact > 24) { audio.play('land', { vol: 1, rate: 0.7 }); return crash(impact > 24 ? 'Too heavy!' : 'Wipeout!'); }
-  if (impact > 13) popup('Heavy landing', '', 'bad');
+  if (flipOff > 0.75 || spinOff > 0.9 || impact > 27) { audio.play('land', { vol: 1, rate: 0.7 }); return crash(impact > 27 ? 'Too heavy!' : 'Wipeout!'); }
+  if (impact > 15) popup('Heavy landing', '', 'bad');
   P.vel.addScaledVector(n, -P.vel.dot(n)); P.vel.multiplyScalar(1 - Math.min(0.3, Math.max(0, impact - 8) * 0.02));
   P.psi += A.spin; // spins are whole turns
   audio.play('land', { vol: clamp(0.3 + impact * 0.06, 0.3, 1), rate: 0.9 + Math.random() * 0.2 });
@@ -442,7 +446,7 @@ $('#pause-restart').onclick = () => { togglePause(); resetPlayer(0); clock = 0; 
 $('#pause-menu').onclick = () => { paused = false; $('#pause').classList.remove('on'); state = 'menu'; refreshMenu(); show('#menu'); };
 $('#btn-mute').onclick = () => { audio.setMuted(!audio.muted); $('#btn-mute').textContent = audio.muted ? '🔇' : '🔊'; };
 refreshMenu(); show('#menu');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js?v=5').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js?v=6').catch(() => { });
 
 // test hooks (used by automated screenshots; harmless in play)
 window.__skt = { P, cfg, startRun, input, snap: () => { updateSkier(0.016, { steer: 0, hold: false, grab: !P.grounded }); updateCamera(1, true); }, get world() { return world; }, get state() { return state; }, step: (dt, inp) => step(dt, inp), render };

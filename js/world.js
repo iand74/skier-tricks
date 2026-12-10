@@ -37,13 +37,44 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   const [A1, F1, A2, F2] = R.wiggle;
   const pathX = d => A1 * Math.sin(d * F1) + A2 * Math.sin(d * F2 + 1.3);
   const JUMPS = []; { const [hMin, hMax] = { BLUE: [1.6, 2.8], RED: [2.2, 3.6], BLACK: [2.8, 4.6] }[R.grade];
-    for (let d = 70; d < FIN - 60; d += 70 + N.r() * 45) { const h = hMin + N.r() * (hMax - hMin); JUMPS.push({ d, h, l: 5 + h * 2.6 }); } }
+    for (let d = 70; d < FIN - 60; d += 75 + N.r() * 50) { const h = hMin + N.r() * (hMax - hMin); JUMPS.push({ d, h, l: 5 + h * 2.6 }); } }
+
+  // ---- the fall line: pitch varies down the run (steep walls, run-outs, park-style landings) ----
+  const g1 = N.r() * 6, g2 = N.r() * 6, steep = { BLUE: 0.55, RED: 0.8, BLACK: 0.95 }[R.grade];
+  const WALLS = []; // steep pitches placed between the jumps
+  for (let i = 0; i < JUMPS.length; i++) { const a = JUMPS[i].d + JUMPS[i].l + 3 + 24 + JUMPS[i].h * 7 + 22, b = (JUMPS[i + 1] ? JUMPS[i + 1].d : FIN) - 25;
+    if (b - a > 25 && N.r() < 0.75) WALLS.push({ c: (a + b) / 2, w: Math.min(30, (b - a) / 2.5), k: steep * (0.6 + N.r() * 0.6) }); }
+  const KNOLLS = []; for (let d = 40; d < FIN; d += 25 + N.r() * 40) { if (!JUMPS.some(j => d > j.d - 30 && d < j.d + j.l + 45)) KNOLLS.push({ d, h: 0.5 + N.r() * (R.grade === 'BLUE' ? 0.6 : 1.1), w: 4 + N.r() * 4 }); }
+  function pitch(d) { // tan of the slope along the run
+    let p = R.slope * (1 + 0.28 * Math.sin(d * 0.011 + g1) + 0.18 * Math.sin(d * 0.029 + g2));
+    for (const w of WALLS) { const t = (d - w.c) / w.w; if (Math.abs(t) < 3) p += R.slope * w.k * Math.exp(-t * t); }
+    for (const j of JUMPS) { // calmer approach + table, then a steep landing that eases into the run-out
+      const u = d - j.d, L0 = j.l + 3, LL = 24 + j.h * 7;
+      if (u > -30 && u < L0) p *= 0.55;
+      else if (u >= L0 && u < L0 + LL) { const t = (u - L0) / LL; p += (0.38 + j.h * 0.06) * Math.sin(Math.PI * Math.min(1, t * 1.6 + 0.0)) ** 2 * (1 - t * 0.3); }
+    }
+    return Math.min(0.78, Math.max(0.06, p));
+  }
+  const STEP = 0.5, PROF = new Float32Array(Math.ceil((LEN + D0 + 40) / STEP) + 2);
+  for (let i = 1; i < PROF.length; i++) { const d = -D0 - 20 + i * STEP; PROF[i] = PROF[i - 1] - pitch(d - STEP / 2) * STEP; }
+  const prof = d => { const f = (d + D0 + 20) / STEP, i = Math.max(0, Math.min(PROF.length - 2, Math.floor(f))), t = f - i; return PROF[i] + (PROF[i + 1] - PROF[i]) * t; };
+  const y0 = prof(0); const fall = d => prof(d) - y0;
+  // piste width breathes: wide bowls, narrow chokes (narrowest on the black run)
+  const widthAt = d => Math.max(9, R.width * (0.85 + 0.25 * Math.sin(d * 0.013 + g2) + 0.12 * Math.sin(d * 0.041 + g1)) * (WALLS.some(w => Math.abs(d - w.c) < w.w) && R.grade === 'BLACK' ? 0.72 : 1));
   function groundY(x, d) {
-    const px = pathX(d), dx = Math.abs(x - px), w = R.width;
-    let y = -d * R.slope;
+    const px = pathX(d), dx = Math.abs(x - px), w = widthAt(d);
+    let y = fall(d);
     y += 0.35 * N.fbm(x * 0.04, d * 0.04, 3) + 0.06 * N.n2(x * 0.5, d * 0.5);
+    for (const k of KNOLLS) { const t = (d - k.d) / k.w; if (Math.abs(t) < 3) y += k.h * Math.exp(-t * t) * (1 - Math.min(1, Math.max(0, (dx - w) / 6))); }
     const out = Math.max(0, dx - w);
-    y += Math.pow(out, 1.32) * 0.2 + out * 0.25 * N.fbm(x * 0.03 + 5, d * 0.03, 4) * 3;
+    if (out > 0) {
+      // rugged banks: steepening walls, ridged rock spurs and stepped cliff bands
+      const side = Math.sign(x - px), r = N.ridge(x * 0.018 + side * 3, d * 0.018, 5);
+      y += Math.pow(out, 1.3) * 0.24 + out * 0.35 * N.fbm(x * 0.03 + 5, d * 0.03, 4) * 3;
+      y += r * Math.min(out, 40) * 0.55;
+      const band = out / 9 + N.fbm(x * 0.02, d * 0.02, 3) * 1.4, fr = band - Math.floor(band);
+      y += (Math.floor(band) + THREE.MathUtils.smoothstep(fr, 0.55, 0.75)) * 2.2 * Math.min(1, out / 10);
+    }
     if (runId === 3 && dx < w) y += 0.32 * Math.sin(x * 0.62 + Math.sin(d * 0.2)) * Math.sin(d * 0.52);
     return y;
   }
@@ -62,10 +93,11 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
     for (const j of JUMPS) { const u = d - j.d; if (u < -1 || u > j.l + 3.5) continue;
       const lat = Math.abs(x - pathX(j.d)); if (lat > 4.1) continue;
       const fall = lat > 3.5 ? 1 - (lat - 3.5) / 0.6 : 1;
-      const base = groundY(pathX(j.d), j.d) - 0.1 - u * R.slope;
+      const base = groundY(pathX(j.d), j.d) - 0.45 - u * j.tilt;
       best = Math.max(best, base + kickH(j, u) * 1.03 * fall); }
     return best;
   }
+  for (const j of JUMPS) j.tilt = (fall(j.d) - fall(j.d + j.l)) / j.l;
   // ---------- sky ----------
   const sunDir = new THREE.Vector3(...R.sunDir).normalize();
   const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
@@ -108,7 +140,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), d = -pos.getZ(i) + LEN / 2 - D0;
     pos.setZ(i, -d); const y = groundY(x, d); pos.setY(i, y);
-    const dx = Math.abs(x - pathX(d)); const t = THREE.MathUtils.smoothstep(dx, R.width - 1.5, R.width + 3);
+    const dx = Math.abs(x - pathX(d)), wd = widthAt(d); const t = THREE.MathUtils.smoothstep(dx, wd - 1.5, wd + 3);
     const c = cP.clone().lerp(cOff, t);
     const wind = N.fbm(x * 0.05, d * 0.05, 3); if (t > 0.5) c.lerp(cShade, Math.max(0, wind) * 0.8);
     col.set([c.r, c.g, c.b], i * 3);
@@ -127,7 +159,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   const trackTex = (() => { const c = document.createElement('canvas'); c.width = 1024; c.height = QL.low ? 4096 : 8192; const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     const toPx = (x, d) => [(x + WID / 2) / WID * c.width, (d + D0) / LEN * c.height];
-    for (let k = 0; k < 44; k++) { const off = (N.r() * 2 - 1) * R.width * 0.8, amp = 3 + N.r() * 6, fr = 0.05 + N.r() * 0.08, ph = N.r() * 6, d0 = N.r() * (FIN + 20);
+    for (let k = 0; k < 44; k++) { const off = (N.r() * 2 - 1) * R.width * 0.7, amp = 3 + N.r() * 6, fr = 0.05 + N.r() * 0.08, ph = N.r() * 6, d0 = N.r() * (FIN + 20);
       for (const sep of [-0.12, 0.12]) { g.beginPath(); for (let d = d0; d < d0 + 160; d += 0.5) { const x = pathX(d) + off + Math.sin(d * fr + ph) * amp + sep; const [px, py] = toPx(x, d); d === d0 ? g.moveTo(px, py) : g.lineTo(px, py); }
         g.strokeStyle = 'rgba(150,170,205,0.55)'; g.lineWidth = 1.6; g.stroke(); } }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; })();
@@ -148,7 +180,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   {
     const S = 5200, n = QL.low ? 180 : 260; const mg = new THREE.PlaneGeometry(S, S, n, n); mg.rotateX(-Math.PI / 2);
     const p = mg.attributes.position, c = new Float32Array(p.count * 3);
-    const cx = 0, cz = -350, base = -600 * R.slope - 60;
+    const cx = 0, cz = -350, base = fall(600) - 60;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i) + cx, z = p.getZ(i) + cz * 1.7; p.setX(i, x); p.setZ(i, z);
       const dCorr = Math.hypot(x / 1.3, (z - cz * 1.7) / 1.9);
@@ -192,7 +224,8 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   for (let i = 0; i < TREES; i++) {
     const d = -40 + N.r() * (FIN + 120); const px = pathX(d); let x = (N.r() * 2 - 1) * 140;
     const cl = N.fbm(x * 0.02, d * 0.02, 2); if (cl < -0.15 && N.r() < 0.6) continue; // clearings
-    if (Math.abs(x - px) < R.width + 3) x = px + Math.sign(x - px || 1) * (R.width + 4 + N.r() * 25);
+    if (Math.abs(x - px) < widthAt(d) + 3) x = px + Math.sign(x - px || 1) * (widthAt(d) + 4 + N.r() * 25);
+    { const gy = groundY(x, d); if (Math.abs(groundY(x + 1.5, d) - gy) > 1.6 || Math.abs(groundY(x, d + 1.5) - gy) > 2.4) continue; } // no trees on cliffs
     const s = 0.7 + N.r() * 0.9, v = Math.floor(N.r() * 3);
     M.compose(V.set(x, groundY(x, d) - 0.2, -d), Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), N.r() * 6), S.set(s, s * (0.9 + N.r() * 0.3), s));
     mats[v].push(M.clone()); treeSpots.push([x, d]);
@@ -200,20 +233,24 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
   treeVariants.forEach((g, v) => { const im = new THREE.InstancedMesh(g, treeMat, mats[v].length); mats[v].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true; scene.add(im); });
 
   // ---------- rocks ----------
+  const rockSpots = [];
   {
     const rg = new THREE.IcosahedronGeometry(1, 3); const p = rg.attributes.position;
     for (let i = 0; i < p.count; i++) { V.fromBufferAttribute(p, i); const k = 1 + N.fbm(V.x * 1.3 + 3, V.z * 1.3 + V.y, 4) * 0.55; V.multiplyScalar(k); V.y *= 0.7; p.setXYZ(i, V.x, V.y, V.z); }
     rg.computeVertexNormals(); paint(rg, (x, y, z, n) => n.y > 0.55 + N.n2(x * 3, z * 3) * 0.2 ? (R.night ? [0.78, 0.83, 0.98] : [0.96, 0.97, 1]) : [0.33, 0.34, 0.37]);
-    const rm = new THREE.InstancedMesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), 420);
-    for (let i = 0; i < 420; i++) { const d = N.r() * (FIN + 100); const side = N.r() < 0.5 ? -1 : 1; const x = pathX(d) + side * (R.width + 3 + N.r() * 60); const s = 0.6 + N.r() * N.r() * 4;
-      M.compose(V.set(x, groundY(x, d) - s * 0.25, -d), Q.setFromEuler(new THREE.Euler(N.r(), N.r() * 6, N.r() * 0.4)), S.set(s, s, s)); rm.setMatrixAt(i, M); }
+    const NR = 520, NO = 90, rm = new THREE.InstancedMesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), NR + NO);
+    for (let i = 0; i < NR + NO; i++) { const d = N.r() * (FIN + 100); const side = N.r() < 0.5 ? -1 : 1; const big = i >= NR;
+      // boulders scattered off-piste, plus big outcrops jutting from the banks
+      const x = pathX(d) + side * (widthAt(d) + (big ? 6 + N.r() * 30 : 2.5 + N.r() * 60)); const s = big ? 3.5 + N.r() * 6 : 0.5 + N.r() * N.r() * 3.5;
+      M.compose(V.set(x, groundY(x, d) - s * (big ? 0.15 : 0.25), -d), Q.setFromEuler(new THREE.Euler(N.r() * 0.6, N.r() * 6, N.r() * 0.5)), S.set(s * (big ? 0.8 : 1), s * (big ? 1.4 : 1), s)); rm.setMatrixAt(i, M);
+      rockSpots.push([x, d, s * 0.85]); }
     rm.castShadow = rm.receiveShadow = true; scene.add(rm);
   }
 
   // ---------- piste markers ----------
   const poleCol = R.grade === 'BLUE' ? 0x2f7fe0 : R.grade === 'RED' ? 0xd8322a : 0x111111;
   const pmMat = new THREE.MeshStandardMaterial({ color: poleCol, roughness: 0.4 }), tipMat = new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: R.night ? 0x552200 : 0 });
-  for (let d = 10; d < FIN + 60; d += 16) for (const s of [-1, 1]) { const x = pathX(d) + s * (R.width + 0.6), y = groundY(x, d);
+  for (let d = 10; d < FIN + 60; d += 16) for (const s of [-1, 1]) { const x = pathX(d) + s * (widthAt(d) + 0.6), y = groundY(x, d);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.7, 8), pmMat); m.position.set(x, y + 0.85, -d); m.castShadow = true; scene.add(m);
     const t = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 8), tipMat); t.position.set(x, y + 1.55, -d); scene.add(t); }
 
@@ -223,10 +260,10 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
     for (let i = -128; i < 256; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke(); g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke(); }
     g.fillStyle = '#ff6a00'; g.fillRect(0, 0, 128, 8); const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
   for (const j of JUMPS) {
-    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(j.l * 0.65, 0.05, j.l, j.h); sh.lineTo(j.l + 1.4, j.h - 0.05); sh.quadraticCurveTo(j.l + 2.4, j.h * 0.5, j.l + 3.2, 0); sh.lineTo(0, 0);
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(j.l * 0.65, 0.05, j.l, j.h); sh.lineTo(j.l + 1.4, j.h - 0.05); sh.quadraticCurveTo(j.l + 2.4, j.h * 0.5, j.l + 3.2, 0); sh.lineTo(j.l + 4.5, -6); sh.lineTo(-0.5, -3); sh.lineTo(0, 0); // base sunk into the snow so it never floats
     const g = new THREE.ExtrudeGeometry(sh, { depth: 7, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.8, bevelSegments: 4, curveSegments: 16 }); g.translate(0, 0, -3.5);
     const m = new THREE.Mesh(g, kickMat); m.castShadow = m.receiveShadow = true; m.rotation.y = Math.PI / 2;
-    const grp = new THREE.Group(); grp.add(m); const x = pathX(j.d); grp.position.set(x, groundY(x, j.d) - 0.1, -j.d); grp.rotation.x = -Math.atan(R.slope); scene.add(grp);
+    const grp = new THREE.Group(); grp.add(m); const x = pathX(j.d); grp.position.set(x, groundY(x, j.d) - 0.45, -j.d); grp.rotation.x = -Math.atan(j.tilt); scene.add(grp);
     // lip dye line
     const lip = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.02, 0.25), new THREE.MeshBasicMaterial({ color: 0x1e88ff })); lip.position.set(0, j.h + 0.03, -j.l + 0.1); grp.add(lip);
     for (const s of [-1, 1]) { const fx = x + s * 4.8, fd = j.d + j.l;
@@ -236,7 +273,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
       fl.position.set(fx + s * 0.55, groundY(fx, fd) + j.h * 0.4 + 2.45, -fd); scene.add(fl);
       // safety net along landing
       const net = new THREE.Mesh(new THREE.PlaneGeometry(26, 1.6), new THREE.MeshStandardMaterial({ map: netTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }));
-      netTex.repeat.set(20, 1); const nx = pathX(j.d + j.l + 14) + s * (R.width + 1.5); net.position.set(nx, groundY(nx, j.d + j.l + 14) + 0.8, -(j.d + j.l + 14)); net.rotation.y = Math.PI / 2; net.rotation.z = -Math.atan(R.slope); scene.add(net);
+      netTex.repeat.set(20, 1); const nx = pathX(j.d + j.l + 14) + s * (widthAt(j.d + j.l + 14) + 1.5); net.position.set(nx, groundY(nx, j.d + j.l + 14) + 0.8, -(j.d + j.l + 14)); net.rotation.y = Math.PI / 2; net.rotation.z = -Math.atan(pitch(j.d + j.l + 14)); scene.add(net);
     }
   }
 
@@ -245,7 +282,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
     const metal = new THREE.MeshStandardMaterial({ color: 0x9aa1ab, metalness: 0.7, roughness: 0.35 });
     const chairMat = new THREE.MeshStandardMaterial({ color: R.grade === 'RED' ? 0x2266cc : 0xcc2233, roughness: 0.5 });
     const side = runId === 2 ? 1 : -1; const tops = [];
-    for (let d = -10; d < FIN + 100; d += 55) { const x = pathX(d) * 0.4 + side * (R.width + 38), y = groundY(x, d);
+    for (let d = -10; d < FIN + 100; d += 55) { const x = pathX(d) * 0.4 + side * (widthAt(d) + 38), y = groundY(x, d);
       const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 14, 10), metal); tw.position.set(x, y + 7, -d); tw.castShadow = true; scene.add(tw);
       const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 0.35, 0.5), metal); bar.position.set(x, y + 14, -d); scene.add(bar);
       tops.push(new THREE.Vector3(x, y + 14, -d)); }
@@ -273,14 +310,14 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
       const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(rs, { depth: 9.4, bevelEnabled: false }), roofM); roof.position.set(0, 5, -4.7); roof.castShadow = true; ch.add(roof);
       for (const wx of [-2.8, 0, 2.8]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), win); w.position.set(wx, 2.6, 4.01); ch.add(w); }
       const chim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2, 0.8), new THREE.MeshStandardMaterial({ color: 0x6d6d6d })); chim.position.set(2.5, 7, 0); ch.add(chim);
-      const x = pathX(d) + Math.sign(off) * (R.width + Math.abs(off)); ch.position.set(x, groundY(x, d) - 0.3, -d); ch.rotation.y = rot; scene.add(ch);
+      const x = pathX(d) + Math.sign(off) * (widthAt(d) + Math.abs(off)); ch.position.set(x, groundY(x, d) - 0.3, -d); ch.rotation.y = rot; scene.add(ch);
     }
   }
   if (runId === 3) {
     const poolTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
       gr.addColorStop(0, 'rgba(255,226,176,0.9)'); gr.addColorStop(0.5, 'rgba(255,214,160,0.35)'); gr.addColorStop(1, 'rgba(255,200,140,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
     const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4 });
-    for (let d = 40; d < FIN + 40; d += 34) { const s = (Math.floor(d / 34)) % 2 ? 1 : -1; const x = pathX(d) + s * (R.width + 3);
+    for (let d = 40; d < FIN + 40; d += 34) { const s = (Math.floor(d / 34)) % 2 ? 1 : -1; const x = pathX(d) + s * (widthAt(d) + 3);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, 12, 8), new THREE.MeshStandardMaterial({ color: 0x2a2a2a })); pole.position.set(x, groundY(x, d) + 6, -d); scene.add(pole);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 0.7), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 2.5 })); lamp.position.set(x - s * 0.5, groundY(x, d) + 12.2, -d); scene.add(lamp);
       const pd = d + 6, pxx = pathX(pd) + s * R.width * 0.35; const pg = new THREE.PlaneGeometry(30, 30, 12, 12); pg.rotateX(-Math.PI / 2);
@@ -303,7 +340,7 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
     g.fillStyle = '#fff'; g.font = 'italic 900 110px Trebuchet MS, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 512, 84);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
   for (const [d, text, col] of [[2, 'SKIER TRICKS', '#1e6fe0'], [FIN, 'FINISH', '#d8322a']]) {
-    const x = pathX(d), y = groundY(x, d), w = R.width * 2 + 2;
+    const x = pathX(d), y = groundY(x, d), w = widthAt(d) * 2 + 2;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
     for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), mat); p.position.set(x + s * w / 2, y + 3.5, -d); p.castShadow = true; scene.add(p); }
     const b = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 1.6, 0.3), [mat, mat, mat, mat, new THREE.MeshStandardMaterial({ map: banner(text, col), emissive: R.night ? 0x333333 : 0, emissiveMap: banner(text, col) }), new THREE.MeshStandardMaterial({ map: banner(text, col) })]);
@@ -333,5 +370,5 @@ export function buildWorld(scene, renderer, R, runId, QL = {}) {
     sun.position.copy(focus).addScaledVector(sunDir, 150); sun.target.position.copy(focus);
     for (const r of rings) if (!r.got) r.m.rotation.y = t * 2;
   }
-  return { pathX, groundY, surfaceY, sun, sunDir, JUMPS, snow, env, treeSpots, rings, FIN, setWeather, update, W };
+  return { pathX, groundY, surfaceY, widthAt, pitch, rockSpots, sun, sunDir, JUMPS, snow, env, treeSpots, rings, FIN, setWeather, update, W };
 }
