@@ -269,7 +269,8 @@ function land(h) {
   if (flipOff > 0.75 || spinOff > 0.9 || impact > 27) { audio.play('land', { vol: 1, rate: 0.7 }); return crash(impact > 27 ? 'Too heavy!' : 'Wipeout!'); }
   if (impact > 15) popup('Heavy landing', '', 'bad');
   P.vel.addScaledVector(n, -P.vel.dot(n)); P.vel.multiplyScalar(1 - Math.min(0.3, Math.max(0, impact - 8) * 0.02));
-  P.psi += A.spin; // spins are whole turns
+  // a landed trick comes down clean: skis line up with the direction of travel
+  if (P.vel.x * P.vel.x + P.vel.z * P.vel.z > 1) P.psi = Math.atan2(-P.vel.x, -P.vel.z); else P.psi += A.spin;
   audio.play('land', { vol: clamp(0.3 + impact * 0.06, 0.3, 1), rate: 0.9 + Math.random() * 0.2 });
   for (let i = 0; i < 40; i++) spray.emit(P.pos, new THREE.Vector3((Math.random() - 0.5) * 6, 1 + Math.random() * 3, (Math.random() - 0.5) * 6).addScaledVector(P.vel, 0.4), 0.2 + Math.random() * 0.25, 0.7 + Math.random() * 0.5);
   // ---- score the trick
