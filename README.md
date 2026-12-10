@@ -41,7 +41,7 @@ js/main.js            game loop, physics, controls, tricks, camera, effects
 js/world.js           terrain, piste, kickers, forests, mountains, sky, weather
 js/character.js       rigged skier, procedural ski clothing and equipment, posing
 js/audio.js           Web Audio mixer for the recorded sounds
-models/               rigged characters
+models/               rigged characters (glTF binaries packed as JS modules)
 sounds/               recorded sound effects (see CREDITS.md)
 vendor/three/         three.js (no build step)
 icons/                app icons, manifest images

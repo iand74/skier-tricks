@@ -14,7 +14,7 @@ All sounds are real field / foley recordings from [Freesound](https://freesound.
 | `sounds/cheer.mp3` | [Crowd Cheering - Strong Cheering 2 - Short.wav](https://freesound.org/s/481781/) | GregorQuendel | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — trimmed and normalised |
 
 ## 3D characters
-- `models/Xbot.glb` and `models/Michelle.glb` — rigged characters from [Mixamo](https://www.mixamo.com) (Adobe), as distributed with the three.js examples. Clothing, helmet, goggles, boots, skis and poles are generated in code (`js/character.js`).
+- `models/xbot.js` and `models/michelle.js` (the X Bot and Michelle .glb files, packed as base64) — rigged characters from [Mixamo](https://www.mixamo.com) (Adobe), as distributed with the three.js examples. Clothing, helmet, goggles, boots, skis and poles are generated in code (`js/character.js`).
 
 ## Libraries
 - [three.js](https://threejs.org) r187 — MIT licence (`vendor/three/LICENSE`).

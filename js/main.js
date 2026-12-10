@@ -88,7 +88,7 @@ async function buildRun() {
   world.sun.shadow.mapSize.set(cfg.quality === 'low' ? 1024 : 2048, cfg.quality === 'low' ? 1024 : 2048);
   setLoading('Dressing your skier…'); await frame();
   const fem = cfg.gender === 'f';
-  sk = await loadSkier(fem ? 'models/Michelle.glb' : 'models/Xbot.glb', OUTFITS[cfg.outfit], world.env, { female: fem });
+  sk = await loadSkier(fem ? 'models/michelle.js' : 'models/xbot.js', OUTFITS[cfg.outfit], world.env, { female: fem });
   poseSkier(sk, POSES.carve({ crouch: 0.4 }));
   pivot = new THREE.Group(); pivot.rotation.order = 'YXZ'; sk.root.position.y = -0.9; pivot.add(sk.root); scene.add(pivot);
   if (R.night) { const sp = new THREE.SpotLight(0xfff2dd, 160, 50, 0.45, 0.5, 1.5); sp.castShadow = true; sp.shadow.mapSize.set(512, 512); scene.add(sp, sp.target); world.follow = sp; }

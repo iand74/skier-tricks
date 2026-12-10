@@ -246,7 +246,12 @@ const CHAIN = [['Hips', 'Spine'], ['Spine', 'Spine1'], ['Spine1', 'Spine2'], ['S
 
 // ---------- main ----------
 export async function loadSkier(url, outfit, envMap, opts = {}) {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  let gltf;
+  if (url.endsWith('.js')) { // model packed as a base64 module (works on hosts that won't serve .glb)
+    const b64 = (await import(new URL(url, document.baseURI).href)).default;
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    gltf = await new GLTFLoader().parseAsync(bin.buffer, '');
+  } else gltf = await new GLTFLoader().loadAsync(url);
   const model = gltf.scene;
   const bones = {}; model.traverse(o => { if (o.isBone) bones[o.name.replace(/^mixamorig:?/, '')] = o; });
   model.updateWorldMatrix(true, true);
