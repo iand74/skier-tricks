@@ -5,9 +5,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RUNS, buildWorld } from './world.js?v=4';
-import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js?v=4';
-import { SkiAudio } from './audio.js?v=4';
+import { RUNS, buildWorld } from './world.js?v=5';
+import { loadSkier, poseSkier, POSES, OUTFITS, blendPose } from './character.js?v=5';
+import { SkiAudio } from './audio.js?v=5';
 
 const $ = s => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -311,9 +311,10 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), _dir = new TH
 function updateCamera(dt, snap) {
   const hv = _dir.set(P.vel.x, 0, P.vel.z); if (hv.lengthSq() < 1) hv.set(-Math.sin(P.psi), 0, -Math.cos(P.psi)); hv.normalize();
   const air = P.grounded ? 0 : Math.min(3, P.pos.y - world.surfaceY(P.pos.x, -P.pos.z));
-  const dist = 4.8 + Math.min(1.6, P.vel.length() * 0.04), hgt = 3.0 + air * 0.35;
-  const want = _t.copy(P.pos).addScaledVector(hv, -dist); want.y = Math.max(P.pos.y + hgt, world.surfaceY(want.x, -want.z) + 1.2);
-  const look = new THREE.Vector3().copy(P.pos).addScaledVector(hv, 5).add(new THREE.Vector3(0, 0.4 - air * 0.2, 0));
+  const dist = 4.9 + Math.min(1.4, P.vel.length() * 0.04), hgt = 3.8 + air * 0.35;
+  // height is measured from the snow under the camera (uphill behind the skier) as well as from the skier
+  const want = _t.copy(P.pos).addScaledVector(hv, -dist); want.y = Math.max(P.pos.y + hgt, world.surfaceY(want.x, -want.z) + 3.4);
+  const look = new THREE.Vector3().copy(P.pos).addScaledVector(hv, 6).add(new THREE.Vector3(0, 0.2 - air * 0.2, 0));
   if (snap) { camPos.copy(want); camLook.copy(look); }
   const k = 1 - Math.exp(-dt * (P.crash > 0 ? 1.5 : 4.5));
   camPos.lerp(want, k); camLook.lerp(look, 1 - Math.exp(-dt * 8));
@@ -441,7 +442,7 @@ $('#pause-restart').onclick = () => { togglePause(); resetPlayer(0); clock = 0; 
 $('#pause-menu').onclick = () => { paused = false; $('#pause').classList.remove('on'); state = 'menu'; refreshMenu(); show('#menu'); };
 $('#btn-mute').onclick = () => { audio.setMuted(!audio.muted); $('#btn-mute').textContent = audio.muted ? '🔇' : '🔊'; };
 refreshMenu(); show('#menu');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js?v=4').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js?v=5').catch(() => { });
 
 // test hooks (used by automated screenshots; harmless in play)
 window.__skt = { P, cfg, startRun, input, snap: () => { updateSkier(0.016, { steer: 0, hold: false, grab: !P.grounded }); updateCamera(1, true); }, get world() { return world; }, get state() { return state; }, step: (dt, inp) => step(dt, inp), render };
